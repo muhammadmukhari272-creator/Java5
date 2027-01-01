@@ -1,0 +1,41 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.7'
+          cache-provider: basic
+      - name: Cek susunan proyek
+        run: |
+          for f in settings.gradle.kts build.gradle.kts app/build.gradle.kts app/src/main/AndroidManifest.xml; do
+            if [ ! -f "$f" ]; then
+              echo "::error::File $f tidak ada. Isi root: $(ls -A | tr '\n' ' ')"
+              exit 1
+            fi
+          done
+      - name: Build APK
+        shell: bash
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log && exit 0
+          { grep -E -A4 '^e: |What went wrong|error:' build.log || tail -n 10 build.log; } | head -n 10 |
+            while IFS= read -r l; do echo "::error::$l"; done
+          exit 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ryz-uji-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
